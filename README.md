@@ -13,6 +13,9 @@ This repository tracks upstream XigmaNAS SVN [`branches/14.3.0.5@10609`](https:/
 - **`Services -> NFS -> Exports` & `NFSv4 Root`** (`www/services_nfs_export_edit.php`, `www/services_nfs_root_edit.php`, `etc/inc/services/nfsd/grid_properties.php`, `export/row_properties.php`, `root/row_properties.php`):
   - Adds multi-select **`-sec=`** security flavor support (`sys`, `krb5`, `krb5i`, `krb5p`) for both `V4:` root entries and individual exports, preserving custom flavor order.
   - Adds CIDR normalization, Kerberos toggle cross-checks, and same-filesystem (`st_dev`) export policy conflict validation in `etc/inc/services/nfsd/shared_toolbox.php`.
+- **WebGUI Scope Note**:
+  - This branch manages **NFSv4 Kerberos toggles (`gssd_enable`) and `-sec=` export policies** in the WebGUI (alongside `nfsuserd_flags` / `nfs_server_vhost` under `System -> Advanced -> rc.conf`, all persisted in `/conf/config.xml`).
+  - There is **intentionally no dedicated WebGUI page for `/etc/krb5.conf` or `/etc/krb5.keytab`** — both are provisioned once via SSH/SCP and persist across reboots on XigmaNAS Full installations (keeping private keytab material out of PHP upload/display paths). For Embedded (memory-disk) installations, store them on persistent storage and symlink via a PostInit script.
 
 ### 2. FreeBSD `rc.d` & `/var/etc/exports` Generation
 - **New `etc/rc.d/gssd`**: Loads `kgssapi` / `kgssapi_krb5` kernel modules and manages the `/usr/sbin/gssd` daemon.
