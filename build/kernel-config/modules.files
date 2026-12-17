@@ -26,6 +26,9 @@ udf_iconv/udf_iconv.ko
 # NFS
 krpc/krpc.ko
 nfslockd/nfslockd.ko
+kgssapi/kgssapi.ko
+kgssapi_krb5/kgssapi_krb5.ko
+rc4/rc4.ko
 
 # Required by unionfs.ko and smbfs.ko
 libiconv/libiconv.ko

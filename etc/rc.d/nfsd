@@ -7,11 +7,11 @@
 # Remote NFS server
 #
 # XigmaNAS®
-# XigmaNAS® Changes: modified for XigmaNAS®, removed REQUIRE: gssd
+# XigmaNAS® Changes: modified for XigmaNAS®, restored gssd support
 #
 
 # PROVIDE: nfsd
-# REQUIRE: mountcritremote mountd hostname nfsuserd
+# REQUIRE: mountcritremote mountd hostname nfsuserd gssd
 # KEYWORD: nojailvnet shutdown
 # XQUERY: -i "count(//nfsd/enable) > 0" -o "0" -b
 # RCVAR: nfs_server
@@ -70,6 +70,22 @@ nfsd_precmd()
 	else
 		echo 'NFSv4 is disabled'
 		sysctl vfs.nfsd.server_max_nfsvers=3 > /dev/null
+	fi
+
+	if checkyesno gssd_enable; then
+		if [ -x /etc/rc.d/gssd ] && [ -x /usr/sbin/gssd ]; then
+			if ! /etc/rc.d/gssd onestatus 1>/dev/null 2>&1; then
+				if ! /etc/rc.d/gssd onestart; then
+					err 1 "Cannot run gssd"
+				fi
+			elif [ ! -S /var/run/gssd.sock ] || ! kldstat -q -m kgssapi_krb5; then
+				if ! /etc/rc.d/gssd onerestart; then
+					err 1 "Cannot restart gssd"
+				fi
+			fi
+		else
+			warn "gssd is enabled but not installed"
+		fi
 	fi
 
 	if ! checkyesno rpcbind_enable  && \

@@ -691,7 +691,8 @@ setoptions() {
 		_value=""
 	fi
 	${SYSRC_CMD} -q saver="${_value}" > /dev/null 2>&1
-#	Enable/disable NFSv4
+#	Enable/disable NFSv4 and Kerberos (gssd).
+#	gssd is managed via Services -> NFS -> Settings unless explicitly overridden in System -> Advanced -> rc.conf.
 	if configxml_isset "//nfsd/enable"; then
 		if configxml_isset "//nfsd/v4enable"; then
 			eval ${RCONF_CMD} service enable "nfsv4_server"
@@ -700,9 +701,19 @@ setoptions() {
 			eval ${RCONF_CMD} service disable "nfsv4_server"
 			eval ${RCONF_CMD} service disable "nfsuserd"
 		fi
+		if ! configxml_isset "//system/rcconf/param[enable[not(. = '0' or . = 'false')] and name='gssd_enable']"; then
+			if configxml_isset "//nfsd/gssd_enable[not(. = '0' or . = 'false')]" && [ -x /etc/rc.d/gssd ] && [ -x /usr/sbin/gssd ]; then
+				eval ${RCONF_CMD} service enable "gssd"
+			else
+				eval ${RCONF_CMD} service disable "gssd"
+			fi
+		fi
 	else
 		eval ${RCONF_CMD} service disable "nfsv4_server"
 		eval ${RCONF_CMD} service disable "nfsuserd"
+		if ! configxml_isset "//system/rcconf/param[enable[not(. = '0' or . = 'false')] and name='gssd_enable']"; then
+			eval ${RCONF_CMD} service disable "gssd"
+		fi
 	fi
 #	Disable ipfw (enabled by /etc/rc.d/ipfw)
 	${SYSCTL_CMD} -q net.inet.ip.fw.enable=0 > /dev/null

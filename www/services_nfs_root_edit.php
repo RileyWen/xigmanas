@@ -39,6 +39,7 @@ require_once 'guiconfig.inc';
 use common\arr;
 use services\nfsd\root\row_toolbox as toolbox;
 use services\nfsd\root\shared_toolbox;
+use services\nfsd\shared_toolbox as nfsd_shared_toolbox;
 
 //	init indicators
 $input_errors = [];
@@ -141,7 +142,8 @@ $cops = [
 	$cop->get_enable(),
 	$cop->get_filesystem(),
 	$cop->get_client(),
-	$cop->get_description()
+	$cop->get_description(),
+	$cop->get_opt_sec()
 ];
 switch($page_mode):
 	case PAGE_MODE_ADD:
@@ -169,11 +171,22 @@ switch($page_mode):
 		foreach($cops as $cops_element):
 			$name = $cops_element->get_name();
 			$sphere->row[$name] = $cops_element->validate_input();
-			if(!isset($sphere->row[$name])):
+			if($cops_element === $cop->get_opt_sec()):
+				$existing = (!$isrecordnew && is_array($sphere->grid[$sphere->row_id][$name] ?? null)) ? $sphere->grid[$sphere->row_id][$name] : [];
+				$sphere->row[$name] = nfsd_shared_toolbox::validate_opt_sec($sphere->row[$name],array_keys($cops_element->get_options()),$input_errors,$cops_element->get_message_error(),$existing);
+			elseif(!isset($sphere->row[$name])):
 				$sphere->row[$name] = $_POST[$name] ?? '';
 				$input_errors[] = $cops_element->get_message_error();
 			endif;
 		endforeach;
+		if(empty($input_errors) && !empty($sphere->row[$cop->get_enable()->get_name()])):
+			if(nfsd_shared_toolbox::is_kerberos_only_flavors($sphere->row[$cop->get_opt_sec()->get_name()] ?? []) && !nfsd_shared_toolbox::is_gssd_config_enabled()):
+				$input_errors[] = gettext('Enable Kerberos (gssd) in Services -> NFS -> Settings before saving Kerberos-only root directories.');
+			endif;
+			if(nfsd_shared_toolbox::has_sec_conflict($sphere->row,$sphere->grid,$isrecordnew ? null : $sphere->row_id,false)):
+				$input_errors[] = gettext('Conflicting security flavor policy for this NFSv4 root client scope.');
+			endif;
+		endif;
 		if($prerequisites_ok && empty($input_errors)):
 			$sphere->upsert();
 			if($isrecordnew):
@@ -209,7 +222,8 @@ $thead->c2($cop->get_enable(),$sphere,false,false,gettext('Configuration'));
 $tbody->
 	c2($cop->get_filesystem(),$sphere,true)->
 	c2($cop->get_client(),$sphere)->
-	c2($cop->get_description(),$sphere);
+	c2($cop->get_description(),$sphere)->
+	c2($cop->get_opt_sec(),$sphere);
 $buttons = $document->add_area_buttons();
 if($isrecordnew):
 	$buttons->ins_button_add();

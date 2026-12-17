@@ -52,6 +52,7 @@ $rmo = toolbox::init_rmo($cop,$sphere);
 $cops = [
 	$cop->get_enable(),
 	$cop->get_support_nfs_v4(),
+	$cop->get_support_kerberos(),
 	$cop->get_numproc(),
 	$cop->get_auxparam()
 ];
@@ -82,6 +83,7 @@ switch($page_method):
 				config_lock();
 				rc_exec_script('/etc/rc.d/nfsuserd forcestop');
 				$sphere->grid[$cop->get_support_nfs_v4()->get_name()] ??= false;
+				$sphere->grid[$cop->get_support_kerberos()->get_name()] ??= false;
 				$sphere->grid[$cop->get_enable()->get_name()] ??= false;
 				if($sphere->grid[$cop->get_support_nfs_v4()->get_name()] && $sphere->grid[$cop->get_enable()->get_name()]):
 					$retval |= mwexec('/usr/local/sbin/rconf service enable nfsv4_server');
@@ -91,6 +93,7 @@ switch($page_method):
 					$retval |= mwexec('/usr/local/sbin/rconf service disable nfsv4_server');
 					$retval |= mwexec('/usr/local/sbin/rconf service disable nfsuserd');
 				endif;
+				$retval |= shared_toolbox::sync_gssd_service($sphere->grid[$cop->get_enable()->get_name()] && $sphere->grid[$cop->get_support_kerberos()->get_name()]);
 				$retval |= rc_update_service('rpcbind'); // !!! Do
 				$retval |= rc_update_service('mountd');  // !!! not
 				rc_update_service('nfsd');               // !!! change
@@ -114,6 +117,7 @@ switch($page_method):
 					rc_exec_script('/etc/rc.d/nfsuserd forcestop');
 					$retval |= mwexec('/usr/local/sbin/rconf service disable nfsv4_server');
 					$retval |= mwexec('/usr/local/sbin/rconf service disable nfsuserd');
+					$retval |= shared_toolbox::sync_gssd_service(false);
 					$retval |= rc_update_service('rpcbind'); // !!! Do
 					$retval |= rc_update_service('mountd');  // !!! not
 					rc_update_service('nfsd');               // !!! change
@@ -138,26 +142,32 @@ switch($page_method):
 					$page_action = 'view';
 					$page_mode = PAGE_MODE_VIEW;
 				else:
-					$sphere->grid[$name] = true;
-					write_config();
-					config_lock();
-					rc_exec_script('/etc/rc.d/nfsuserd forcestop');
 					$sphere->grid[$cop->get_support_nfs_v4()->get_name()] ??= false;
-					if($sphere->grid[$cop->get_support_nfs_v4()->get_name()]):
-						$retval |= mwexec('/usr/local/sbin/rconf service enable nfsv4_server');
-						$retval |= mwexec('/usr/local/sbin/rconf service enable nfsuserd');
-						$retval |= rc_exec_script("/etc/rc.d/nfsuserd start");
+					$sphere->grid[$cop->get_support_kerberos()->get_name()] ??= false;
+					if(!$sphere->grid[$cop->get_support_kerberos()->get_name()] && shared_toolbox::has_kerberos_only_rules()):
+						$retval = 1;
 					else:
-						$retval |= mwexec('/usr/local/sbin/rconf service disable nfsv4_server');
-						$retval |= mwexec('/usr/local/sbin/rconf service disable nfsuserd');
+						$sphere->grid[$name] = true;
+						write_config();
+						config_lock();
+						rc_exec_script('/etc/rc.d/nfsuserd forcestop');
+						if($sphere->grid[$cop->get_support_nfs_v4()->get_name()]):
+							$retval |= mwexec('/usr/local/sbin/rconf service enable nfsv4_server');
+							$retval |= mwexec('/usr/local/sbin/rconf service enable nfsuserd');
+							$retval |= rc_exec_script("/etc/rc.d/nfsuserd start");
+						else:
+							$retval |= mwexec('/usr/local/sbin/rconf service disable nfsv4_server');
+							$retval |= mwexec('/usr/local/sbin/rconf service disable nfsuserd');
+						endif;
+						$retval |= shared_toolbox::sync_gssd_service((bool)$sphere->grid[$cop->get_support_kerberos()->get_name()]);
+						$retval |= rc_update_service('rpcbind'); // !!! Do
+						$retval |= rc_update_service('mountd');  // !!! not
+						$retval |= rc_update_service('nfsd');    // !!! change
+						$retval |= rc_update_service('statd');   // !!! this
+						$retval |= rc_update_service('lockd');   // !!! order
+						$retval |= rc_update_service('mdnsresponder');
+						config_unlock();
 					endif;
-					$retval |= rc_update_service('rpcbind'); // !!! Do
-					$retval |= rc_update_service('mountd');  // !!! not
-					$retval |= rc_update_service('nfsd');    // !!! change
-					$retval |= rc_update_service('statd');   // !!! this
-					$retval |= rc_update_service('lockd');   // !!! order
-					$retval |= rc_update_service('mdnsresponder');
-					config_unlock();
 					$_SESSION['submit'] = $sphere->get_script()->get_basename();
 					$_SESSION[$sphere->get_script()->get_basename()] = $retval;
 					header($sphere->get_script()->get_location());
@@ -205,6 +215,9 @@ switch($page_action):
 				endif;
 			endif;
 		endforeach;
+		if(empty($input_errors) && $sphere->row[$cop->get_enable()->get_name()] && !$sphere->row[$cop->get_support_kerberos()->get_name()] && shared_toolbox::has_kerberos_only_rules()):
+			$input_errors[] = gettext('Disable or update Kerberos-only NFS exports/roots before turning off Kerberos (gssd).');
+		endif;
 		if(empty($input_errors)):
 			foreach($cops as $cops_element):
 				$name = $cops_element->get_name();
@@ -262,6 +275,7 @@ endswitch;
 $tbody->
 	c2_textinfo('running',gettext('Service Active'),$is_running_message)->
 	c2($cop->get_support_nfs_v4(),$sphere,false,$is_readonly)->
+	c2($cop->get_support_kerberos(),$sphere,false,$is_readonly)->
 	c2($cop->get_numproc(),$sphere,false,$is_readonly);
 $tds_exports = $content->add_table_data_settings();
 $tds_exports->ins_colgroup_data_settings();

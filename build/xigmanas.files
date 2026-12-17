@@ -809,6 +809,10 @@ usr/sbin/nfsd
 ## nfsuserd -- load user and group information into the kernel for NFSv4 service
 usr/sbin/nfsuserd
 
+## gssd -- Generic Security Services daemon for Kerberos NFS
+usr/sbin/gssd
+usr/lib/ossl-modules/legacy.so
+
 ## nfscbd -- NFSv4 client side callback daemon
 usr/sbin/nfscbd
 

@@ -39,6 +39,7 @@ require_once 'guiconfig.inc';
 use common\arr;
 use services\nfsd\export\row_toolbox as toolbox;
 use services\nfsd\export\shared_toolbox;
+use services\nfsd\shared_toolbox as nfsd_shared_toolbox;
 
 //	init indicators
 $input_errors = [];
@@ -148,7 +149,8 @@ $cops = [
 	$cop->get_opt_public(),
 	$cop->get_opt_alldirs(),
 	$cop->get_opt_readonly(),
-	$cop->get_opt_quiet()
+	$cop->get_opt_quiet(),
+	$cop->get_opt_sec()
 ];
 $a_system_user = [];
 foreach(system_get_user_list() as $key => $val):
@@ -183,11 +185,22 @@ switch($page_mode):
 		foreach($cops as $cops_element):
 			$name = $cops_element->get_name();
 			$sphere->row[$name] = $cops_element->validate_input();
-			if(!isset($sphere->row[$name])):
+			if($cops_element === $cop->get_opt_sec()):
+				$existing = (!$isrecordnew && is_array($sphere->grid[$sphere->row_id][$name] ?? null)) ? $sphere->grid[$sphere->row_id][$name] : [];
+				$sphere->row[$name] = nfsd_shared_toolbox::validate_opt_sec($sphere->row[$name],array_keys($cops_element->get_options()),$input_errors,$cops_element->get_message_error(),$existing);
+			elseif(!isset($sphere->row[$name])):
 				$sphere->row[$name] = $_POST[$name] ?? '';
 				$input_errors[] = $cops_element->get_message_error();
 			endif;
 		endforeach;
+		if(empty($input_errors) && !empty($sphere->row[$cop->get_enable()->get_name()])):
+			if(nfsd_shared_toolbox::is_kerberos_only_flavors($sphere->row[$cop->get_opt_sec()->get_name()] ?? []) && !nfsd_shared_toolbox::is_gssd_config_enabled()):
+				$input_errors[] = gettext('Enable Kerberos (gssd) in Services -> NFS -> Settings before saving Kerberos-only exports.');
+			endif;
+			if(nfsd_shared_toolbox::has_sec_conflict($sphere->row,$sphere->grid,$isrecordnew ? null : $sphere->row_id,true)):
+				$input_errors[] = gettext('Conflicting security flavor policy for this filesystem and client scope. Use separate filesystems or matching security flavors.');
+			endif;
+		endif;
 		if($prerequisites_ok && empty($input_errors)):
 			$sphere->upsert();
 			if($isrecordnew):
@@ -227,7 +240,8 @@ $tbody->
 	c2($cop->get_opt_public(),$sphere)->
 	c2($cop->get_opt_alldirs(),$sphere)->
 	c2($cop->get_opt_readonly(),$sphere)->
-	c2($cop->get_opt_quiet(),$sphere);
+	c2($cop->get_opt_quiet(),$sphere)->
+	c2($cop->get_opt_sec(),$sphere);
 $tbody->c2($cop->get_mapall(),$sphere);
 $maptouser_hooks = $document->get_hooks();
 foreach($maptouser_hooks as $hook_key => $hook_obj):

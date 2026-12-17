@@ -1,0 +1,48 @@
+#!/bin/sh
+#
+# Part of XigmaNAS® (https://www.xigmanas.com).
+# Copyright © 2018-2026 XigmaNAS® <info@xigmanas.com>.
+# All rights reserved.
+#
+# Generic Security Services Daemon
+#
+# XigmaNAS® Changes: modified for XigmaNAS®, removed REQUIRE: kdc
+#
+
+# PROVIDE: gssd
+# REQUIRE: root mountcritlocal NETWORKING
+# BEFORE: mountcritremote
+# KEYWORD: nojailvnet shutdown
+
+. /etc/rc.subr
+
+name="gssd"
+desc="Generic Security Services Daemon"
+rcvar="gssd_enable"
+command="/usr/sbin/${name}"
+start_precmd="gssd_precmd"
+start_postcmd="gssd_postcmd"
+
+gssd_precmd()
+{
+	rm -f /var/run/gssd.sock
+}
+
+gssd_postcmd()
+{
+	local _wait=0
+	while [ ${_wait} -lt 20 ]; do
+		if [ -z "$(check_process "${command}")" ]; then
+			return 1
+		fi
+		if [ -S /var/run/gssd.sock ] && kldstat -q -m kgssapi_krb5; then
+			return 0
+		fi
+		sleep 0.1
+		_wait=$((_wait + 1))
+	done
+	return 1
+}
+
+load_rc_config $name
+run_rc_command "$1"

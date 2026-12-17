@@ -67,6 +67,17 @@ class grid_properties extends myp\container {
 	final public function get_nfs_v4_only(): myp\property_bool {
 		return $this->x_nfs_v4_only ?? $this->init_nfs_v4_only();
 	}
+	protected $x_support_kerberos;
+	public function init_support_kerberos(): myp\property_bool {
+		$property = $this->x_support_kerberos = new myp\property_bool($this);
+		$property->
+			set_name('gssd_enable')->
+			set_title(gettext('Kerberos'));
+		return $property;
+	}
+	final public function get_support_kerberos(): myp\property_bool {
+		return $this->x_support_kerberos ?? $this->init_support_kerberos();
+	}
 	protected $x_numproc;
 	public function init_numproc(): myp\property_int {
 		$property = $this->x_numproc = new myp\property_int($this);

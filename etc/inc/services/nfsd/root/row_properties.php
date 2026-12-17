@@ -78,7 +78,7 @@ class row_properties extends grid_properties {
 		];
 		$property = parent::init_opt_sec();
 		$property->
-			set_defaultvalue('')->
+			set_defaultvalue([])->
 			set_description($description)->
 			set_id('param')->
 			set_options($options)->

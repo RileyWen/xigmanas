@@ -38,6 +38,9 @@ use common\arr;
 use common\sphere as mys;
 use DOMDocument;
 
+use function mwexec;
+use function rc_exec_script;
+use function rc_is_service_running;
 use function updatenotify_clear;
 
 /**
@@ -46,6 +49,7 @@ use function updatenotify_clear;
 class shared_toolbox {
 	private const NOTIFICATION_NAME = __NAMESPACE__;
 	private const NOTIFICATION_PROCESSOR = 'process_notification';
+	private const GSSD_SOCKET = '/var/run/gssd.sock';
 /**
  *	Process notifications
  *	@param int $mode
@@ -56,6 +60,137 @@ class shared_toolbox {
 		$retval = 0;
 		$sphere = setting_toolbox::init_sphere();
 		updatenotify_clear($sphere->get_notifier(),$data);
+		return $retval;
+	}
+	private static function is_flag_on(array $arr,string $key): bool {
+		if(!array_key_exists($key,$arr)):
+			return false;
+		endif;
+		$val = $arr[$key];
+		return is_bool($val) ? $val : !in_array(strtolower(trim((string)$val)),['0','false','no','off'],true);
+	}
+	public static function is_gssd_config_enabled(): bool {
+		global $config;
+
+		return isset($config['nfsd']) && is_array($config['nfsd']) && self::is_flag_on($config['nfsd'],'gssd_enable');
+	}
+	public static function validate_opt_sec($raw,array $allowed,array &$input_errors,string $err_msg,array $existing = []): array {
+		if(!is_array($raw)):
+			$input_errors[] = $err_msg;
+			return [];
+		endif;
+		$valid = [];
+		foreach($raw as $flavor):
+			if(is_string($flavor) && in_array($flavor,$allowed,true)):
+				$valid[] = $flavor;
+			else:
+				$input_errors[] = $err_msg;
+				break;
+			endif;
+		endforeach;
+		$valid = array_values(array_unique($valid));
+		if(empty($existing)):
+			return $valid;
+		endif;
+		$kept = array_values(array_intersect($existing,$valid));
+		return array_values(array_unique(array_merge($kept,$valid)));
+	}
+	private static function normalize_sec_flavors($flavors): array {
+		$list = is_array($flavors) ? array_values(array_unique(array_filter($flavors,fn($v) => is_string($v) && $v !== ''))) : [];
+		if(empty($list)):
+			return ['sys'];
+		endif;
+		sort($list,SORT_STRING);
+		return $list;
+	}
+	public static function is_kerberos_only_flavors($flavors): bool {
+		return !in_array('sys',self::normalize_sec_flavors($flavors),true);
+	}
+	public static function has_kerberos_only_rules(): bool {
+		global $config;
+
+		foreach([$config['nfsd']['export']['param'] ?? [],$config['nfsd']['root']['param'] ?? []] as $rows):
+			if(!is_array($rows)):
+				continue;
+			endif;
+			foreach($rows as $row):
+				if(is_array($row) && self::is_flag_on($row,'enable') && self::is_kerberos_only_flavors($row['param'] ?? [])):
+					return true;
+				endif;
+			endforeach;
+		endforeach;
+		return false;
+	}
+	private static function normalize_cidr(string $network): string {
+		$network = trim($network);
+		if($network === ''):
+			return '';
+		endif;
+		[$ip,$prefix] = array_pad(explode('/',$network,2),2,null);
+		$bin = @inet_pton($ip);
+		if($bin === false):
+			return strtolower($network);
+		endif;
+		$bits = strlen($bin) * 8;
+		$len = (isset($prefix) && ctype_digit($prefix)) ? min((int)$prefix,$bits) : $bits;
+		$masked = '';
+		for($i = 0;$i < strlen($bin);$i++):
+			$rem = max(0,min(8,$len - ($i * 8)));
+			$mask = ($rem === 0) ? 0 : ((0xff << (8 - $rem)) & 0xff);
+			$masked .= chr(ord($bin[$i]) & $mask);
+		endfor;
+		return inet_ntop($masked) . '/' . $len;
+	}
+	private static function row_scope_key(array $row,bool $by_fs): ?string {
+		$client = self::normalize_cidr((string)($row['network'] ?? ''));
+		if(!$by_fs):
+			return $client;
+		endif;
+		$raw_path = trim((string)($row['path'] ?? ''));
+		if($raw_path === ''):
+			return null;
+		endif;
+		$path = rtrim($raw_path,'/') ?: '/';
+		$st = @stat($path);
+		return (is_array($st) ? ('dev:' . $st['dev']) : ('path:' . $path)) . '|' . $client;
+	}
+	public static function has_sec_conflict(array $candidate,array $rows,$skip_id,bool $by_fs): bool {
+		$target_scope = self::row_scope_key($candidate,$by_fs);
+		if(!isset($target_scope)):
+			return false;
+		endif;
+		$target_sec = implode(':',self::normalize_sec_flavors($candidate['param'] ?? []));
+		foreach($rows as $id => $row):
+			if($skip_id !== null && $id === $skip_id):
+				continue;
+			endif;
+			if(!is_array($row) || !self::is_flag_on($row,'enable')):
+				continue;
+			endif;
+			if(self::row_scope_key($row,$by_fs) === $target_scope && implode(':',self::normalize_sec_flavors($row['param'] ?? [])) !== $target_sec):
+				return true;
+			endif;
+		endforeach;
+		return false;
+	}
+	public static function sync_gssd_service(bool $want_gssd): int {
+		$available = is_executable('/etc/rc.d/gssd') && is_executable('/usr/sbin/gssd');
+		if(!$want_gssd):
+			if(is_executable('/etc/rc.d/gssd')):
+				rc_exec_script('/etc/rc.d/gssd forcestop');
+			endif;
+			return mwexec('/usr/local/sbin/rconf service disable gssd');
+		endif;
+		if(!$available):
+			mwexec('/usr/local/sbin/rconf service disable gssd');
+			return 1;
+		endif;
+		$retval = mwexec('/usr/local/sbin/rconf service enable gssd');
+		if(rc_is_service_running('gssd') !== 0):
+			$retval |= rc_exec_script('/etc/rc.d/gssd start');
+		elseif(!file_exists(self::GSSD_SOCKET)):
+			$retval |= rc_exec_script('/etc/rc.d/gssd restart');
+		endif;
 		return $retval;
 	}
 /**

@@ -92,16 +92,16 @@ mountd_mkconf()
 						--output 'root' \
 					--break \
 				--break \
-				--if 'count(param) > 0' \
+				--if 'count(param[string-length(.) > 0]) > 0' \
 					--output ' -sec=' \
-					--match 'param' \
-						--if 'string-length(.) > 0' \
-							--if 'position() > 1' \
-								--output ':' \
-							--break \
-							--value-of '.' \
+					--match 'param[string-length(.) > 0]' \
+						--if 'position() > 1' \
+							--output ':' \
 						--break \
+						--value-of '.' \
 					--break \
+				--else \
+					--output ' -sec=sys' \
 				--break \
 				--if 'string-length(network) > 0' \
 					--value-of 'concat(" -network ",network)' \
@@ -115,16 +115,16 @@ mountd_mkconf()
 		--match '//nfsd/root/param[enable]' \
 			--if 'string-length(path) > 0' \
 				--value-of 'concat("V4: ",path)' \
-				--if 'count(param) > 0' \
+				--if 'count(param[string-length(.) > 0]) > 0' \
 					--output ' -sec=' \
-					--match 'param' \
-						--if 'string-length(.) > 0' \
-							--if 'position() > 1' \
-								--output ':' \
-							--break \
-							--value-of '.' \
+					--match 'param[string-length(.) > 0]' \
+						--if 'position() > 1' \
+							--output ':' \
 						--break \
+						--value-of '.' \
 					--break \
+				--else \
+					--output ' -sec=sys' \
 				--break \
 				--if 'string-length(network) > 0' \
 					--value-of 'concat(" -network ",network)' \

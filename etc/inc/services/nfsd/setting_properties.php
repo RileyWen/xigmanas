@@ -64,6 +64,17 @@ class setting_properties extends grid_properties {
 			filter_use_default();
 		return $property;
 	}
+	public function init_support_kerberos(): myp\property_bool {
+		$caption = gettext('Enable Kerberos authentication (gssd) for NFSv4.');
+		$property = parent::init_support_kerberos();
+		$property->
+			set_caption($caption)->
+			set_defaultvalue(false)->
+			set_description('')->
+			set_id('gssd_enable')->
+			filter_use_default();
+		return $property;
+	}
 	public function init_numproc(): myp\property_int {
 		$description = gettext('Specifies how many servers to create. There should be enough to handle the maximum level of concurrency from its clients, typically four to six.');
 		$placeholder = '4';
